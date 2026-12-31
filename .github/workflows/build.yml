@@ -1,77 +1,122 @@
-name: Build Chrome Extension
+name: Bookmark Plus release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      task:
+        description: "构建测试或补交已发版的 ZIP"
+        type: choice
+        default: build
+        options: [build, chrome-review]
+      tag:
+        description: "补交时填写已有版本标签，例如 v1.2.3"
+        type: string
+        required: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    if: github.event_name == 'push' || inputs.task == 'build'
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.digest.outputs.sha }}
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Setup Node.js
-      uses: actions/setup-node@v3
-      with:
-        node-version: '18'
-        cache: 'npm'
-        
-    - name: Install dependencies
-      run: npm ci
-        
-    - name: Build Extension
-      run: npm run build
-        
-    - name: Package Extension
-      run: |
-        cd dist
-        zip -r ../bookmark-plus-${{ github.ref_name }}.zip *
-        cd ..
-        
-    - name: Create Release
-      uses: softprops/action-gh-release@v1
-      if: startsWith(github.ref, 'refs/tags/')
-      with:
-        files: bookmark-plus-${{ github.ref_name }}.zip
-        name: Release ${{ github.ref_name }}
-        body: |
-          Bookmark Plus Chrome Extension Release ${{ github.ref_name }}
-          
-          ### 支持的浏览器 Supported Browsers:
-          - Chrome / 谷歌浏览器
-          - Edge / 微软 Edge 浏览器
-          - Arc / Arc 浏览器
-          - Other Chromium-based browsers / 其他基于 Chromium 的浏览器
-          
-          ### 安装说明 Installation Guide:
-          
-          #### Chrome/Edge/Arc 浏览器:
-          1. 解压 bookmark-plus-${{ github.ref_name }}.zip
-             Unzip bookmark-plus-${{ github.ref_name }}.zip
-          
-          2. 访问 chrome://extensions
-             Visit chrome://extensions
-          
-          3. 开启"开发者模式"
-             Enable "Developer mode"
-          
-          4. 点击"加载已解压的扩展程序"
-             Click "Load unpacked"
-          
-          5. 选择解压后的文件夹
-             Select the unzipped folder
-          
-          ### 注意事项 Notes:
-          - 请保持开发者模式开启以使用此扩展
-            Please keep developer mode enabled to use this extension
-          
-          - 如遇到问题，请在 GitHub Issues 中反馈
-            If you encounter any issues, please report them in GitHub Issues
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} 
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - name: Test the packaged extension
+        run: |
+          npx playwright-core install --with-deps chromium
+          unzip -q bookmark-plus-*.zip -d "$RUNNER_TEMP/extension"
+          EXTENSION_PATH="$RUNNER_TEMP/extension" npm run test:extension
+      - id: digest
+        run: echo "sha=$(sha256sum bookmark-plus-*.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: extension
+          path: bookmark-plus-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: extension
+      - name: Publish tested ZIP to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.build.outputs.sha }}
+        run: |
+          test "$(sha256sum bookmark-plus-*.zip | cut -d' ' -f1)" = "$EXPECTED"
+          gh release create "$GITHUB_REF_NAME" bookmark-plus-*.zip --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Bookmark Plus $GITHUB_REF_NAME" \
+            --notes "升级前请导出全部书签。使用原目录更新文件后重新加载扩展。请勿先卸载。"
+
+  chrome-store:
+    needs: [build, release]
+    if: >-
+      !cancelled() && (
+        (needs.release.result == 'success' && vars.CWS_MODE != 'off') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.task == 'chrome-review')
+      )
+    runs-on: ubuntu-latest
+    concurrency: chrome-web-store
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/chrome-store.js
+            /package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Fetch the published ZIP and verify the release digest
+        id: asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          EXPECTED: ${{ needs.build.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Enter a release tag such as v1.2.3"; exit 1; }
+          file="bookmark-plus-${RELEASE_TAG#v}.zip"
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" |
+            jq -er --arg file "$file" 'select(.draft == false) | .assets[] | select(.name == $file) | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          if [[ -n "$EXPECTED" ]]; then test "$digest" = "sha256:$EXPECTED"; fi
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file"
+          echo "${digest#sha256:}  $file" | sha256sum --check
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - name: Submit to Chrome Web Store for review
+        env:
+          RELEASE_TAG: ${{ steps.asset.outputs.tag }}
+          CWS_MODE: ${{ github.event_name == 'workflow_dispatch' && 'review' || vars.CWS_MODE || 'review' }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+        run: node scripts/chrome-store.js

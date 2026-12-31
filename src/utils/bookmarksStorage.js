@@ -1,243 +1,178 @@
-/**
- * 书签：chrome.storage.local 存完整列表（容量大、可靠）；
- * chrome.storage.sync 存分片（绕过单键 ~8KB 限制），便于同一 Google 账号跨设备同步。
- * 读取时按 updatedAt 取较新一方（chunked sync > local > legacy 单键 sync）。
- */
+import { normalizeList, normalizeSettings } from './bookmarks.js'
 
-const BOOKMARKS_KEY = 'bookmarks'
-const MIGRATED_FLAG = '_bookmarksMigratedFromSync'
-const LOCAL_META_KEY = 'bookmarks_meta'
+const PREFIX = 'bm_chunks_v1_'
+const META = PREFIX + 'meta'
+const encoder = new TextEncoder()
+const bytes = value => encoder.encode(JSON.stringify(value)).length
+const storage = () => globalThis.chrome?.storage
 
-export const SYNC_CHUNK_META_KEY = 'bm_chunks_v1_meta'
-const CHUNK_PREFIX = 'bm_chunks_v1_'
-/** sync 单键上限约 8KB，留出余量 */
-const MAX_CHUNK_BYTES = 7000
-
-const SOURCE_ORDER = { chunked: 0, local: 1, legacy: 2 }
-
-function syncGet (keys) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.sync.get(keys, (result) => {
-      if (chrome.runtime.lastError) reject(chrome.runtime.lastError)
-      else resolve(result)
-    })
-  })
-}
-
-function syncSet (obj) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.sync.set(obj, () => {
-      if (chrome.runtime.lastError) reject(chrome.runtime.lastError)
-      else resolve()
-    })
-  })
-}
-
-function syncRemove (keys) {
-  return new Promise((resolve, reject) => {
-    if (!keys.length) {
-      resolve()
-      return
-    }
-    chrome.storage.sync.remove(keys, () => {
-      if (chrome.runtime.lastError) reject(chrome.runtime.lastError)
-      else resolve()
-    })
-  })
-}
-
-function localGet (keys) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.get(keys, (result) => {
-      if (chrome.runtime.lastError) reject(chrome.runtime.lastError)
-      else resolve(result)
-    })
-  })
-}
-
-/**
- * sync 区域变化是否与书签分片/旧版键相关（用于 onChanged）
- */
-export function bookmarkSyncAreaChanged (changes) {
-  if (!changes) return false
-  if (changes[SYNC_CHUNK_META_KEY]) return true
-  if (changes[BOOKMARKS_KEY]) return true
-  return Object.keys(changes).some((k) => k.startsWith(CHUNK_PREFIX))
-}
-
-function splitIntoChunks (bookmarks) {
-  if (!Array.isArray(bookmarks) || bookmarks.length === 0) return []
-
+export function splitIntoChunks(list) {
   const chunks = []
-  let current = []
-
-  for (const b of bookmarks) {
-    const next = [...current, b]
-    if (JSON.stringify(next).length <= MAX_CHUNK_BYTES) {
-      current = next
-      continue
+  let part = []
+  let size = 2
+  for (const row of list) {
+    const length = bytes(row)
+    if (length + 2 > 8000) throw new Error('Bookmark exceeds sync item limit')
+    if (size + length + 1 > 8000) {
+      chunks.push(part)
+      part = []
+      size = 2
     }
-    if (current.length > 0) {
-      chunks.push(current)
-      current = [b]
-      if (JSON.stringify(current).length > MAX_CHUNK_BYTES) {
-        chunks.push(current)
-        current = []
-      }
-    } else {
-      chunks.push([b])
-    }
+    size += length + 1
+    part.push(row)
   }
-  if (current.length > 0) chunks.push(current)
+  if (part.length) chunks.push(part)
   return chunks
 }
 
-async function readChunkedSyncBookmarks () {
-  const { [SYNC_CHUNK_META_KEY]: meta } = await syncGet([SYNC_CHUNK_META_KEY])
-  if (!meta || typeof meta.n !== 'number') return null
+// Sync may deliver metadata and parts separately. Chrome may reorder object keys.
+async function digest(list) {
+  const text = JSON.stringify(list, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+      : value)
+  const hash = await crypto.subtle.digest('SHA-256', encoder.encode(text))
+  return btoa(String.fromCharCode(...new Uint8Array(hash)))
+}
 
-  const updatedAt = Number(meta.updatedAt) || 0
-  if (meta.n === 0) {
-    return { list: [], updatedAt }
+async function readRemote(data) {
+  const meta = data[META]
+  if (!meta) {
+    if (Object.keys(data).some(key => key.startsWith(PREFIX))) throw new Error('Missing metadata')
+    return { list: normalizeList(data.bookmarks ?? []), time: 0 }
   }
-
-  const keys = Array.from({ length: meta.n }, (_, i) => `${CHUNK_PREFIX}${i}`)
-  const data = await syncGet(keys)
-  const merged = []
+  if (!Number.isInteger(meta.n) || meta.n < 0 || meta.n > 512 ||
+      !Number.isSafeInteger(meta.updatedAt) || meta.updatedAt < 0) throw new Error('Invalid sync metadata')
+  const rows = []
   for (let i = 0; i < meta.n; i++) {
-    const part = data[`${CHUNK_PREFIX}${i}`]
-    if (!Array.isArray(part)) {
-      throw new Error(`invalid bookmark chunk ${i}`)
+    const part = data[PREFIX + i]
+    if (!Array.isArray(part)) throw new Error('Incomplete sync')
+    rows.push(...part)
+  }
+  if (meta.digest && await digest(rows) !== meta.digest) throw new Error('Incomplete sync')
+  return { list: normalizeList(rows), time: meta.updatedAt }
+}
+
+async function snapshot() {
+  const db = storage()
+  if (!db) return { list: normalizeList(JSON.parse(localStorage.getItem('bookmarks') ?? '[]')) }
+  const [local, sync] = await Promise.all([
+    db.local.get(['bookmarks', 'bookmarks_meta']),
+    db.sync.get(null).catch(() => null)
+  ])
+  const saved = local.bookmarks_meta
+  const time = Number.isSafeInteger(saved?.updatedAt) ? saved.updatedAt : 0
+  let remote
+  try {
+    remote = await readRemote(sync)
+  } catch (error) {
+    if (!Array.isArray(local.bookmarks)) throw error
+    return { list: normalizeList(local.bookmarks), time, localOnly: true }
+  }
+  // A quota failure must not let a smaller remote library replace unsynced edits.
+  const conflict = saved?.pending && remote.time > time
+  const legacy = !time && !remote.time && !sync[META]
+  if (Array.isArray(local.bookmarks)) {
+    if (conflict || time > remote.time) {
+      return { list: normalizeList(local.bookmarks), time, sync: conflict ? null : sync, localOnly: true }
     }
-    merged.push(...part)
+    if (legacy && local.bookmarks.length) {
+      const list = normalizeList(local.bookmarks)
+      const different = !remote.list.length || await digest(list) !== await digest(remote.list)
+      if (different && (!saved?.legacyCache || !remote.list.length)) return { list, time, sync, localOnly: true }
+      if (!different) return { ...remote, sync }
+    }
   }
-  return { list: merged, updatedAt }
+  // Keep a complete fallback for interrupted sync. A legacy cache is not a user edit.
+  if (remote.time > time || (legacy && remote.list.length) ||
+      (!Array.isArray(local.bookmarks) && sync[META])) {
+    const meta = legacy ? { updatedAt: 0, legacyCache: true } : { updatedAt: remote.time }
+    await db.local.set({ bookmarks: remote.list, bookmarks_meta: meta }).catch(() => {})
+  } else if (saved?.pending && remote.time === time) {
+    await db.local.set({ bookmarks_meta: { updatedAt: time } }).catch(() => {})
+  }
+  return { ...remote, sync }
 }
 
-async function writeSyncChunks (bookmarks, updatedAt) {
-  const chunks = splitIntoChunks(bookmarks)
-  const prev = await syncGet([SYNC_CHUNK_META_KEY])
-  const oldN = prev[SYNC_CHUNK_META_KEY]?.n ?? 0
-  const newN = chunks.length
-
-  const payload = {
-    [SYNC_CHUNK_META_KEY]: { n: newN, updatedAt }
-  }
-  for (let i = 0; i < newN; i++) {
-    payload[`${CHUNK_PREFIX}${i}`] = chunks[i]
-  }
-
-  await syncSet(payload)
-
-  const toRemove = []
-  for (let i = newN; i < oldN; i++) {
-    toRemove.push(`${CHUNK_PREFIX}${i}`)
-  }
-  if (toRemove.length) await syncRemove(toRemove)
-  await syncRemove([BOOKMARKS_KEY])
+async function publish(list, updatedAt, previous) {
+  const chunks = splitIntoChunks(list)
+  if (chunks.length > 15) throw new Error('Library exceeds sync quota')
+  const keys = Object.keys(previous).filter(key => key === 'bookmarks' || /^bm_chunks_v1_\d+$/.test(key))
+  const payload = { [META]: { n: chunks.length, updatedAt, digest: await digest(list) } }
+  chunks.forEach((part, i) => { payload[PREFIX + i] = part })
+  const db = storage()
+  await db.sync.set(payload)
+  const old = keys.filter(key => !(key in payload))
+  if (old.length) await db.sync.remove(old)
 }
 
-function pickMergedList (localList, localTime, chunked, legacyList) {
-  const candidates = []
+const locked = fn => navigator.locks.request('bookmark-plus-library', fn)
 
-  if (chunked !== null) {
-    candidates.push({
-      list: chunked.list,
-      t: Number(chunked.updatedAt) || 0,
-      source: 'chunked'
-    })
-  }
-  if (legacyList !== null) {
-    candidates.push({
-      list: legacyList,
-      t: 0,
-      source: 'legacy'
-    })
-  }
-  candidates.push({
-    list: Array.isArray(localList) ? localList : [],
-    t: Number(localTime) || 0,
-    source: 'local'
+export function readLibrary() {
+  return locked(async () => {
+    const { list, localOnly } = await snapshot()
+    return { list, localOnly: !!localOnly }
   })
-
-  candidates.sort((a, b) => {
-    if (b.t !== a.t) return b.t - a.t
-    return SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source]
-  })
-
-  return candidates[0].list
 }
 
-export function getBookmarks () {
-  if (!chrome.storage?.local) {
-    try {
-      const raw = localStorage.getItem(BOOKMARKS_KEY)
-      return Promise.resolve(raw ? JSON.parse(raw) : [])
-    } catch (e) {
-      return Promise.reject(e)
+export function updateLibrary(change) {
+  return locked(async () => {
+    const current = await snapshot()
+    const list = change(current.list)
+    if (!Array.isArray(list)) throw new TypeError('Expected a list')
+    const db = storage()
+    if (!db) {
+      localStorage.setItem('bookmarks', JSON.stringify(list))
+      return { list, localOnly: false }
     }
-  }
-
-  return (async () => {
-    const localResult = await localGet([BOOKMARKS_KEY, MIGRATED_FLAG, LOCAL_META_KEY])
-    const localList = localResult[BOOKMARKS_KEY]
-    const localTime = localResult[LOCAL_META_KEY]?.updatedAt ?? 0
-
-    let chunked = null
-    try {
-      chunked = await readChunkedSyncBookmarks()
-    } catch (e) {
-      console.warn('bookmark sync chunks unreadable:', e)
-    }
-
-    let legacyList = null
-    if (chunked === null) {
-      const leg = await syncGet([BOOKMARKS_KEY])
-      if (Array.isArray(leg[BOOKMARKS_KEY])) {
-        legacyList = leg[BOOKMARKS_KEY]
+    const updatedAt = Math.max(Date.now(), current.time + 1)
+    await db.local.set({ bookmarks: list, bookmarks_meta: { updatedAt, pending: true } })
+    if (current.sync) {
+      try {
+        await publish(list, updatedAt, current.sync)
+        await db.local.set({ bookmarks_meta: { updatedAt } })
+        return { list, localOnly: false }
+      } catch {
+        // Local commit succeeded. Tell the user that Chrome sync did not.
       }
     }
-
-    return pickMergedList(localList, localTime, chunked, legacyList)
-  })()
+    return { list, localOnly: true }
+  })
 }
 
-export function setBookmarks (bookmarks) {
-  const list = Array.isArray(bookmarks) ? bookmarks : []
+export async function getSettings() {
+  const db = storage()
+  return db ? (await db.sync.get('settings')).settings : JSON.parse(localStorage.getItem('settings'))
+}
 
-  if (!chrome.storage?.local) {
-    try {
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list))
-      return Promise.resolve()
-    } catch (e) {
-      return Promise.reject(e)
-    }
-  }
-
-  const now = Date.now()
-
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.set(
-      {
-        [BOOKMARKS_KEY]: list,
-        [MIGRATED_FLAG]: true,
-        [LOCAL_META_KEY]: { updatedAt: now }
-      },
-      async () => {
-        if (chrome.runtime.lastError) {
-          reject(chrome.runtime.lastError)
-          return
-        }
-        try {
-          await writeSyncChunks(list, now)
-        } catch (e) {
-          console.warn(
-            'Bookmark sync to chrome.storage.sync failed (quota ~100KB total or item limit):',
-            e
-          )
-        }
-        resolve()
-      }
-    )
+export function setSettings(previous, patch) {
+  return navigator.locks.request('bookmark-plus-settings', async () => {
+    const raw = await getSettings()
+    const current = normalizeSettings(raw)
+    if (JSON.stringify(previous) !== JSON.stringify(current)) throw new Error('stale')
+    const next = normalizeSettings({ ...current, ...patch })
+    const settings = { ...raw, ...next }
+    const db = storage()
+    if (db) await db.sync.set({ settings })
+    else localStorage.setItem('settings', JSON.stringify(settings))
+    return next
   })
+}
+
+export function listen(refresh, settingsChanged) {
+  const event = storage()?.onChanged
+  if (!event) {
+    const onStorage = e => {
+      if (e.key === 'bookmarks' || !e.key) refresh()
+      if (e.key === 'settings' || !e.key) settingsChanged()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }
+  const onChange = (changes, area) => {
+    if (area === 'sync' && changes.settings) settingsChanged()
+    if (changes.bookmarks || Object.keys(changes).some(key => key.startsWith(PREFIX))) refresh()
+  }
+  event.addListener(onChange)
+  return () => event.removeListener(onChange)
 }

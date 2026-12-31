@@ -1,42 +1,28 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import { crx } from '@crxjs/vite-plugin'
+import react from '@vitejs/plugin-react'
 import manifest from './manifest.json' with { type: 'json' }
-import AutoImport from 'unplugin-auto-import/vite'
-import Components from 'unplugin-vue-components/vite'
-import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 
 export default defineConfig({
   plugins: [
-    vue(),
-    crx({ manifest }),
-    AutoImport({
-      imports: [
-        'vue',
-        {
-          'naive-ui': [
-            'useDialog',
-            'useMessage',
-            'useNotification',
-            'useLoadingBar'
-          ]
+    react(),
+    {
+      name: 'extension-files',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'manifest.json', source: JSON.stringify(manifest, null, 2) })
+        for (const fileName of Object.values(manifest.icons)) {
+          this.emitFile({ type: 'asset', fileName, source: readFileSync('public/' + fileName) })
         }
-      ]
-    }),
-    Components({
-      resolvers: [NaiveUiResolver()]
-    })
+      }
+    }
   ],
   build: {
+    copyPublicDir: false,
     rollupOptions: {
-      input: {
-        index: 'index.html'
-      },
+      input: { popup: 'index.html', background: 'src/background.js' },
       output: {
-        chunkFileNames: 'assets/[name].[hash].js',
-        entryFileNames: 'assets/[name].[hash].js',
-        assetFileNames: 'assets/[name].[hash].[ext]'
+        entryFileNames: entry => entry.name === 'background' ? manifest.background.service_worker : 'assets/[name]-[hash].js'
       }
     }
   }
-}) 
+})

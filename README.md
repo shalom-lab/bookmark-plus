@@ -1,97 +1,68 @@
 # Bookmark Plus
 
-<p align="center">
-  <img src="./public/icons/icon128.png" alt="Bookmark Plus Logo" width="128" height="128">
-</p>
+English · [中文](README_zh.md)
 
-<div align="center">
-  <h3>🚀 Smart Bookmark Management for Chrome</h3>
-</div>
+Press `Alt+Q` to save the current web page and search by title, URL, tag or category. The popup supports 14 languages and keeps its own library separate from native browser bookmarks.
 
-<p align="center">
-  <img src="https://img.shields.io/github/v/release/shalom-lab/bookmark-plus?color=2080f0" alt="Version">
-  <img src="https://img.shields.io/github/stars/shalom-lab/bookmark-plus?style=social" alt="GitHub stars">
-  <img src="https://img.shields.io/badge/platform-Chrome%20%7C%20Edge%20%7C%20Arc-2080f0.svg" alt="Platform">
-  <img src="https://img.shields.io/badge/languages-14-2080f0.svg" alt="Languages">
-  <img src="https://img.shields.io/badge/license-MIT-2080f0.svg" alt="License">
-</p>
+## Install or upgrade
 
-<div align="center">
-  <a href="README.md">English</a> | <a href="README_zh.md">中文</a>
-</div>
+Unzip the [latest release](https://github.com/shalom-lab/bookmark-plus/releases/latest), enable developer mode at `chrome://extensions/`, then load the unpacked folder containing `manifest.json`.
 
----
+**Export before upgrading.** In the old Query tab, clear search and tags, open All Bookmarks, select all and download the JSON. Update files in the same directory and reload the extension. Uninstalling or loading from a different folder can disconnect you from the original extension storage. Existing numeric IDs, legacy single-key sync data and v1 chunks are supported.
 
-### ✨ Features
+## Everyday use
 
-- **Smart Organization**
-  - Categorize bookmarks with intuitive category management
-  - Tag system for flexible organization
-  - Quick search and filter capabilities
+- **Save** fills in the current HTTP or HTTPS page. Type a domain or URL, press Enter or comma to add tags and click the current rating to clear it. Use **+** next to the category to create and select one without losing your draft.
+- **Settings → Categories** accepts one category per line. Paste a list, cut and paste to reorder, or use `Alt+↑/↓` to move the current line or selection. Pick the default, then click Save or press `Ctrl+Enter`. Blank lines and duplicates are ignored. Removing a category leaves existing bookmarks and their categories intact. Use From bookmarks to restore a category.
+- **Search** matches all words across titles, URLs, tags and categories. Title matches come first. Use ↑ ↓ to select a result, Enter to open it and Esc to clear filters. Click a tag on a result to filter. Multiple selected tags match any of them. The menu beside the category tabs lists every category with bookmarks. Hover a row or focus it to edit or delete.
+- **Export selected** appears after checking rows. Select all and invert apply to all pages of the filtered results, 40 rows per page. Changing filters clears selection. Deletion requires confirmation.
+- **Settings → Backup** exports the entire library independently of filters. Files include bookmark metadata, not preferences or tokens.
+- **Import** accepts an array or a single JSON object with a nonempty `title` and valid `url`. Invalid rows are skipped. The last valid occurrence of a URL wins within a file. Confirm updates to matching bookmarks or cancel the entire import. Existing IDs and creation times are retained.
 
-- **GitHub Integration**
-  - One-click upload bookmarks to GitHub repository
-  - Manual backup to your GitHub repository
-  - Secure token-based authentication
+## Storage
 
-- **User Experience**
-  - Clean and modern interface
-  - Support for 14 languages
-  - Customizable settings
+Permissions are limited to `storage` and `activeTab`. The extension saves locally first and writes UTF-8 sized chunks to Chrome sync. About 100 KB of sync storage is shared with preferences. If a local-only warning appears, export a backup. A subsequent edit retries sync when available.
 
-- **Chrome data sync**
-  - Bookmarks sync across devices when you are signed into Chrome and sync is enabled for extensions
-  - Full copy kept in `chrome.storage.local` (large quota); `chrome.storage.sync` stores **chunked** data to avoid Chrome’s **~8 KB per-key** limit that used to break saves
-  - **Settings** (language, categories, …) and **GitHub tab fields** (token, repo, path, last upload time) use `chrome.storage.sync` and follow the same account sync
+New snapshots include an integrity check. Reads prefer the newest complete list. Unsynced local edits are retained if a newer remote snapshot appears. Simultaneous edits on different devices do not merge automatically. Export both copies before reconciling them by import.
 
-### 📦 Chrome sync & capacity
+## Optional GitHub backup
 
-| Topic | Status |
-|--------|--------|
-| **Per-key ~8 KB limit** | Addressed by splitting bookmark JSON across multiple sync keys (`bm_chunks_v1_*`). Saving large libraries no longer fails for that reason alone. |
-| **Authoritative copy on device** | Full list is always written to `chrome.storage.local` first so the popup stays reliable even if sync is slow or hits quota. |
-| **Conflicts** | When reading, newer data wins using stored timestamps (`updatedAt`), preferring chunked sync, then local, then legacy single-key sync if present. |
-| **Total sync quota (~100 KB)** | Still enforced by Chrome for **all** keys of this extension’s sync area (bookmark chunks, `settings`, `githubSettings`, …). Very large bookmark sets may stop syncing fully while **local data remains usable**; use **GitHub upload** (Upload tab) for heavy backups. |
-| **Token & config** | The GitHub token is stored in `githubSettings` on **sync** like other options, so devices on the same profile can share it. Protect your Google account and devices accordingly. |
+Open Settings → GitHub. Prefer a private repository and a fine-grained token with Contents read and write access only to that repository. Saving a new repository or token checks repository access and account push permission. Actual token write access and branch rules are enforced when uploading. Directory-only edits are checked locally. An empty path means the root and new relative folders are allowed.
 
-<p align="center">
-  <img src="./public/promo-large.png" alt="Bookmark Plus Promo" width="100%" style="max-width: 1400px">
-</p>
+You can also preset these keys in the extension page’s `localStorage`. Startup reads them without network validation. Local credentials are stored in plain text.
 
-### 🚀 Quick Start
+| Key | Value |
+| --- | --- |
+| `gh-bookmark-plus-repo` | `owner/repo` |
+| `gh-bookmark-plus-token` | GitHub personal access token |
+| `gh-bookmark-plus-path` | Optional directory, default `bookmarks` |
 
-1. Download the latest version from [Releases](https://github.com/shalom-lab/bookmark-plus/releases/latest)
-2. Unzip the downloaded file
-3. Go to `chrome://extensions/`
-4. Enable "Developer mode" in the top right
-5. Click "Load unpacked" and select the unzipped folder
-6. Click the extension icon to open (or use shortcut `Alt+Q`)
-7. Start organizing your bookmarks
-8. (Optional) Configure GitHub sync
+New credentials stay on the device. Older synced settings remain readable. Confirming migration when resaving them removes the old synced settings, so other devices need separate setup. Clearing settings leaves repository files intact. Each manual upload sends the complete library to the default branch after confirming the target and any overwrite. Public repositories expose bookmark data, including in commit history.
 
-### 🔧 Configuration
+## Release automation
 
-#### GitHub Sync Setup
-1. Generate a GitHub personal access token
-2. Enter the token in extension settings
-3. Select your repository
-4. Choose storage path
-5. Click upload to backup your bookmarks
+Run `npm run package` for a local ZIP. In [Bookmark Plus release](https://github.com/shalom-lab/bookmark-plus/actions/workflows/build.yml), a manual `build` only packages and tests the extension. Pushing a version tag matching both package and manifest versions runs the tests on the unpacked ZIP, publishes a GitHub Release, verifies the published ZIP digest and submits it to the Chrome Web Store.
 
-#### Language Settings
-- Supports: English, 中文, 日本語, 한국어, Français, Deutsch, Español, Português, Italiano, Русский, Nederlands, Türkçe, Tiếng Việt, Bahasa Indonesia
-- Change language in settings
+[Create the first store item and authorize the Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api). Set these five **Actions repository secrets** for the publishing account and store item. The OAuth client must match the refresh token with scope `https://www.googleapis.com/auth/chromewebstore`.
 
-### 🤝 Contributing
+- `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`
+- `CHROME_PUBLISHER_ID`, `CHROME_EXTENSION_ID` (the ID in the store dashboard)
 
-We welcome contributions! Please feel free to:
-- Star this project
-- Submit issues
-- Create pull requests
-- Share feedback
+The default is to stage on approval. Set the optional repository variable `CWS_MODE` to `off` to disable tag-based submissions or `auto` to publish on approval. For an existing GitHub Release, run the workflow on `main`, choose `chrome-review` and enter the tag, for example `v1.2.3`. This verifies and submits the existing ZIP without rebuilding and always stages on approval.
 
----
+## Development and checks
 
-<div align="center">
-  <sub>Built with ❤️ by <a href="https://github.com/shalom-lab">Shalom Lab</a></sub>
-</div> 
+Use Node.js 22.12+.
+
+```sh
+npm ci
+npm test
+npm run build
+npx playwright-core install chromium
+npm run test:extension
+npm run benchmark
+```
+
+Load `dist/` as an unpacked extension. Set `CHROMIUM_PATH` to use an existing test Chromium executable. Browser tests use a disposable profile and synthetic data. Benchmarks measure duplicate merging and selection inversion only, reporting the median of five runs after warmup.
+
+Use `npm run dev` for a web preview with localStorage, or `npm run dev:extension` to rebuild on changes and reload `dist/` for extension APIs.

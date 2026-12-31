@@ -1,318 +1,62 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>Bookmark Plus Promo</title>
-    <style>
-        body {
-            margin: 0;
-            padding: 0;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 40px;
-            padding: 40px;
-            background: #fff;
-            position: relative;
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
-
-        body::before {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: 
-                radial-gradient(circle at 20% 20%, rgba(32, 128, 240, 0.1) 0%, transparent 40%),
-                radial-gradient(circle at 80% 80%, rgba(16, 96, 208, 0.1) 0%, transparent 40%);
-            z-index: -1;
-        }
-        
-        /* 小型宣传图 440x280 */
-        .small-promo {
-            width: 440px;
-            height: 280px;
-            background: linear-gradient(135deg, #242424, #363636);
-            color: white;
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 8px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        
-        /* 大型宣传图 1400x560 */
-        .large-promo {
-            width: 1400px;
-            height: 560px;
-            background: linear-gradient(135deg, #242424, #363636);
-            color: white;
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 8px;
-            box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        
-        .content {
-            position: relative;
-            z-index: 2;
-            text-align: center;
-            padding: 24px;
-            width: 100%;
-            box-sizing: border-box;
-        }
-        
-        .icon-container {
-            margin-top: 12px;
-            margin-bottom: 4px;
-            position: relative;
-        }
-        
-        .icon {
-            width: 56px;
-            height: 56px;
-            filter: drop-shadow(0 4px 12px rgba(32, 128, 240, 0.3));
-            transition: transform 0.3s ease;
-        }
-        
-        .icon:hover {
-            transform: scale(1.05);
-        }
-        
-        .large-promo .icon {
-            width: 84px;
-            height: 84px;
-            margin-bottom: 8px;
-        }
-        
-        .text-content {
-            max-width: 900px;
-            margin: 0 auto;
-        }
-        
-        h1 {
-            font-size: 2.4em;
-            margin: 0 0 12px 0;
-            font-weight: 700;
-            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-            color: #2080f0;
-        }
-        
-        .large-promo h1 {
-            font-size: 3.8em;
-            margin: 0 0 16px 0;
-        }
-        
-        .tagline {
-            font-size: 1.2em;
-            margin-bottom: 16px;
-            opacity: 0.95;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-            color: #fff;
-        }
-        
-        .large-promo .tagline {
-            font-size: 1.8em;
-            margin-bottom: 32px;
-        }
-        
-        .features {
-            display: flex;
-            gap: 16px;
-            justify-content: center;
-            margin: 24px auto;
-            max-width: 1000px;
-            padding: 0 16px;
-        }
-        
-        .feature {
-            background: rgba(32, 128, 240, 0.1);
-            padding: 20px;
-            border-radius: 8px;
-            backdrop-filter: blur(10px);
-            flex: 1;
-            min-width: 200px;
-            transition: transform 0.3s ease, background-color 0.3s ease;
-            border: 1px solid rgba(32, 128, 240, 0.2);
-        }
-
-        .feature:hover {
-            transform: translateY(-2px);
-            background: rgba(32, 128, 240, 0.15);
-        }
-        
-        .feature h3 {
-            margin: 0 0 8px 0;
-            font-size: 1.3em;
-            color: #2080f0;
-        }
-        
-        .feature p {
-            margin: 0;
-            opacity: 0.9;
-            font-size: 1.1em;
-            color: #fff;
-        }
-        
-        .decoration {
-            position: absolute;
-            background: radial-gradient(circle at center, rgba(32, 128, 240, 0.1) 0%, transparent 70%);
-            border-radius: 50%;
-            animation: pulse 8s infinite alternate;
-        }
-        
-        @keyframes pulse {
-            0% { transform: scale(1); opacity: 0.05; }
-            100% { transform: scale(1.1); opacity: 0.1; }
-        }
-        
-        .dec1 {
-            width: 400px;
-            height: 400px;
-            top: -100px;
-            right: -100px;
-            animation-delay: -4s;
-        }
-        
-        .dec2 {
-            width: 300px;
-            height: 300px;
-            bottom: -50px;
-            left: -50px;
-            opacity: 0.5;
-        }
-        
-        .features-list {
-            display: flex;
-            gap: 8px;
-            justify-content: center;
-            flex-wrap: wrap;
-            margin-top: 16px;
-            padding: 0 16px;
-        }
-        
-        .feature-tag {
-            background: rgba(32, 128, 240, 0.15);
-            padding: 6px 16px;
-            border-radius: 16px;
-            font-size: 1em;
-            transition: all 0.3s ease;
-            backdrop-filter: blur(4px);
-            border: 1px solid rgba(32, 128, 240, 0.2);
-            color: #fff;
-        }
-
-        .feature-tag:hover {
-            background: rgba(32, 128, 240, 0.25);
-            transform: translateY(-1px);
-        }
-        
-        .small-promo .features-list {
-            margin-top: 12px;
-        }
-
-        .github-star {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: rgba(32, 128, 240, 0.15);
-            padding: 8px 20px;
-            border-radius: 20px;
-            margin-top: 20px;
-            font-size: 1.1em;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            backdrop-filter: blur(4px);
-            border: 1px solid rgba(32, 128, 240, 0.2);
-            color: #fff;
-        }
-
-        .github-star:hover {
-            background: rgba(32, 128, 240, 0.25);
-            transform: translateY(-1px);
-        }
-
-        .github-star svg {
-            width: 18px;
-            height: 18px;
-            fill: currentColor;
-        }
-    </style>
+  <meta charset="utf-8">
+  <title>Bookmark Plus · Store artwork</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #e7ecf5; color: #12244a; font-family: "Segoe UI", Arial, sans-serif }
+    section { position: relative; overflow: hidden; background: radial-gradient(ellipse at 55% 36%, white 10%, #f1f6ff 72%, #e2ecff 100%) }
+    .small { width: 440px; height: 280px; display: grid; justify-items: center; align-content: center; text-align: center }
+    .small img { width: 94px; margin-top: -10px }
+    .small strong { font-size: 40px; letter-spacing: -1.7px; margin: 6px 0 }
+    .small span { font-size: 17px; color: #506280 }
+    .large { width: 1400px; height: 560px; display: flex; align-items: center; padding-left: 104px }
+    header { display: flex; align-items: center; font-size: 36px; font-weight: 650; letter-spacing: -1.4px; gap: 10px }
+    header img { width: 58px; margin-left: -9px }
+    h1 { font-size: 80px; line-height: 1.06; letter-spacing: -4px; margin: 38px 0 24px }
+    h1 span { color: #285edf }
+    p { color: #506280; font-size: 24px; margin: 0; letter-spacing: -.5px }
+    .sample { position: absolute; right: 103px; top: 84px; width: 518px; padding: 30px;
+      background: white; border: 1px solid #dce6fd; border-radius: 25px; transform: rotate(-4deg);
+      box-shadow: 0 24px 60px #1943a427, 0 5px 12px #19347c0a }
+    .sample div { display: flex; align-items: center; gap: 11px }
+    .search { border: 2px solid #5c88fa; border-radius: 13px; height: 65px; font-size: 23px; padding: 0 18px }
+    .search span { border-right: 2px solid #285edf; padding-right: 4px }
+    .tags { margin: 21px 0 12px }
+    .tags span { font-size: 17px; font-weight: 500; border-radius: 7px; padding: 6px 14px; background: #edf3ff; color: #285edf }
+    .tags span:nth-child(2) { color: #7343b0; background: #f2ebff }
+    .tags span:nth-child(3) { color: #127560; background: #e5f7f1 }
+    .entry { height: 75px; font-size: 22px; font-weight: 600 }
+    .entry + .entry { border-top: 1px solid #e9edf5 }
+    .entry img { width: 28px }
+    .entry span { margin-left: auto; font-size: 16px; font-weight: 400; color: #697795 }
+  </style>
 </head>
 <body>
-    <!-- 小型宣传图 -->
-    <div class="small-promo">
-        <div class="content">
-            <div class="icon-container">
-                <img src="./public/icons/icon48.png" alt="Bookmark Plus" class="icon">
-            </div>
-            <div class="text-content">
-                <h1>Bookmark Plus</h1>
-                <div class="tagline">Smart Bookmark Management</div>
-                <div class="features-list">
-                    <span class="feature-tag">Categories</span>
-                    <span class="feature-tag">Tags</span>
-                    <span class="feature-tag">GitHub Sync</span>
-                </div>
-            </div>
-        </div>
-        <div class="decoration dec1"></div>
-        <div class="decoration dec2"></div>
+  <section class="small">
+    <img src="logo.svg" alt="">
+    <strong>Bookmark Plus</strong>
+    <span>Save a link. Find it by tag.</span>
+  </section>
+  <section class="large">
+    <div>
+      <header><img src="logo.svg" alt="">Bookmark Plus</header>
+      <h1>Find that link<br><span>by its tags.</span></h1>
+      <p>Search titles, URLs, tags and categories.</p>
     </div>
-    
-    <br><br>
-    
-    <!-- 大型宣传图 -->
-    <div class="large-promo">
-        <div class="content">
-            <div class="icon-container">
-                <img src="./public/icons/icon128.png" alt="Bookmark Plus" class="icon">
-            </div>
-            <div class="text-content">
-                <h1>Bookmark Plus</h1>
-                <div class="tagline">Organize Your Bookmarks Like a Pro</div>
-                <div class="features">
-                    <div class="feature">
-                        <h3>📚 Smart Organization</h3>
-                        <p>Categories and tags for better management</p>
-                    </div>
-                    <div class="feature">
-                        <h3>🔄 GitHub Sync</h3>
-                        <p>Backup and sync across devices</p>
-                    </div>
-                    <div class="feature">
-                        <h3>🌍 Multi-Language</h3>
-                        <p>Supports 6 different languages</p>
-                    </div>
-                </div>
-                <div class="features-list">
-                    <span class="feature-tag">Categories</span>
-                    <span class="feature-tag">Tags</span>
-                    <span class="feature-tag">Search</span>
-                    <span class="feature-tag">GitHub Sync</span>
-                    <span class="feature-tag">Multi-Language</span>
-                </div>
-                <div class="github-star">
-                    <svg viewBox="0 0 16 16">
-                        <path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/>
-                    </svg>
-                    Star us on GitHub
-                </div>
-            </div>
-        </div>
-        <div class="decoration dec1"></div>
-        <div class="decoration dec2"></div>
+    <div class="sample">
+      <div class="search">
+        <svg viewBox="0 0 24 24" width="26" fill="none" stroke="#7585a4" stroke-width="2" stroke-linecap="round">
+          <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+        </svg>
+        <span>design</span>
+      </div>
+      <div class="tags"><span>Design</span><span>Inspiration</span><span>Tools</span></div>
+      <div class="entry"><img src="logo.svg" alt="">Design systems<span>Reference</span></div>
+      <div class="entry"><img src="logo.svg" alt="">Type &amp; layout<span>Reading</span></div>
+      <div class="entry"><img src="logo.svg" alt="">Color palettes<span>Tools</span></div>
     </div>
+  </section>
 </body>
-</html> 
+</html>
